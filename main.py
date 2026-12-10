@@ -44,52 +44,69 @@ def direct_path(grid, width, start, end):
     return None
 
 
-def monotonic_path(grid, width, start, end):
-    target_row = end // width
-    target_column = end % width
-    seen = bytearray(len(grid))
-    seen[start] = 1
-    stack = []
-    position = start
-    steps = 0
-    while position != end and steps < 4096:
-        steps += 1
-        row = position // width
-        column = position % width
-        following = 0
-        if column != target_column:
-            neighbor = position + (1 if column < target_column else -1)
-            if grid[neighbor] != 35 and not seen[neighbor]:
-                following = neighbor
-        if not following and row != target_row:
-            neighbor = position + (width if row < target_row else -width)
-            if grid[neighbor] != 35 and not seen[neighbor]:
-                following = neighbor
-        if following:
-            seen[following] = 1
-            stack.append(position)
-            position = following
-        elif stack:
-            position = stack.pop()
-        else:
-            return None
-    return abs(target_row - start // width) + abs(target_column - start % width) if position == end else None
+def half_inputs(grid, width, start, end):
+    if not width & 1:
+        following_width = width + 1
+        padded = bytearray()
+        for row in range(0, len(grid), width):
+            padded.extend(grid[row:row + width])
+            padded.append(35)
+        start = (start // width) * following_width + start % width
+        end = (end // width) * following_width + end % width
+        grid = padded
+        width = following_width
+    black = int(grid[0::2].translate(BINARY).decode()[::-1], 2)
+    white = int(grid[1::2].translate(BINARY).decode()[::-1], 2)
+    return [black, white], width >> 1, start, end
 
 
 def bits_two(grid, width, start, end):
-    remaining = int(grid.translate(BINARY).decode()[::-1], 2)
-    first = 1 << start
-    second = 1 << end
-    remaining ^= first | second
+    remaining, vertical, start, end = half_inputs(grid, width, start, end)
+    first = 1 << (start >> 1)
+    second = 1 << (end >> 1)
+    first_parity = start & 1
+    second_parity = end & 1
+    remaining[first_parity] ^= first
+    remaining[second_parity] ^= second
     distance = 0
     while first and second:
         distance += 1
-        expanded = (first << 1) | (first >> 1) | (first << width) | (first >> width)
-        if expanded & second:
+        if first_parity:
+            expanded = first | (first << 1) | (first << (vertical + 1)) | (first >> vertical)
+        else:
+            expanded = first | (first >> 1) | (first << vertical) | (first >> (vertical + 1))
+        if first_parity != second_parity and expanded & second:
             return distance
-        following = expanded & remaining
-        remaining ^= following
+        first_parity ^= 1
+        following = expanded & remaining[first_parity]
+        remaining[first_parity] ^= following
         first, second = second, following
+        first_parity, second_parity = second_parity, first_parity
+    return -1
+
+
+def half_continue(grid, width, frontier, end, distance):
+    remaining, vertical, _, end = half_inputs(grid, width, frontier[0], end)
+    new_width = width + 1 if not width & 1 else width
+    position = (frontier[0] // width) * new_width + frontier[0] % width
+    parity = position & 1
+    target_parity = end & 1
+    target = 1 << (end >> 1)
+    following = 0
+    for position in frontier:
+        position = (position // width) * new_width + position % width
+        following |= 1 << (position >> 1)
+    while following:
+        distance += 1
+        if parity:
+            expanded = following | (following << 1) | (following << (vertical + 1)) | (following >> vertical)
+        else:
+            expanded = following | (following >> 1) | (following << vertical) | (following >> (vertical + 1))
+        parity ^= 1
+        following = expanded & remaining[parity]
+        if parity == target_parity and following & target:
+            return distance
+        remaining[parity] ^= following
     return -1
 
 
@@ -101,7 +118,6 @@ def walk(grid, width, start, end):
     grid[start] = 35
     grid[end] = 46
     frontier = [start]
-    target = 1 << end
     distance = 0
     while frontier:
         if len(frontier) == 1:
@@ -163,17 +179,7 @@ def walk(grid, width, start, end):
                     break
             continue
         if len(frontier) >= 8:
-            remaining = int(grid.translate(BINARY).decode()[::-1], 2)
-            following = 0
-            for position in frontier:
-                following |= 1 << position
-            while following:
-                distance += 1
-                following = ((following << 1) | (following >> 1) | (following << width) | (following >> width)) & remaining
-                if following & target:
-                    return distance
-                remaining ^= following
-            return -1
+            return half_continue(grid, width, frontier, end, distance)
         distance += 1
         following = []
         append = following.append
@@ -210,13 +216,6 @@ def solve_maze(grid, width, start, end):
     distance = direct_path(grid, width, start, end)
     if distance is not None:
         return distance
-    if len(grid) > 8192:
-        start_degree = ((grid[start - 1] != 35) + (grid[start + 1] != 35) + (grid[start - width] != 35) + (grid[start + width] != 35))
-        end_degree = ((grid[end - 1] != 35) + (grid[end + 1] != 35) + (grid[end - width] != 35) + (grid[end + width] != 35))
-        if start_degree > 1 and end_degree > 1:
-            distance = monotonic_path(grid, width, start, end)
-            if distance is not None:
-                return distance
     if len(grid) <= 2048:
         start_degree = ((grid[start - 1] != 35) + (grid[start + 1] != 35) + (grid[start - width] != 35) + (grid[start + width] != 35))
         end_degree = ((grid[end - 1] != 35) + (grid[end + 1] != 35) + (grid[end - width] != 35) + (grid[end + width] != 35))
