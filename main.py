@@ -44,6 +44,38 @@ def direct_path(grid, width, start, end):
     return None
 
 
+def monotonic_path(grid, width, start, end):
+    target_row = end // width
+    target_column = end % width
+    seen = bytearray(len(grid))
+    seen[start] = 1
+    stack = []
+    position = start
+    steps = 0
+    while position != end and steps < 4096:
+        steps += 1
+        row = position // width
+        column = position % width
+        following = 0
+        if column != target_column:
+            neighbor = position + (1 if column < target_column else -1)
+            if grid[neighbor] != 35 and not seen[neighbor]:
+                following = neighbor
+        if not following and row != target_row:
+            neighbor = position + (width if row < target_row else -width)
+            if grid[neighbor] != 35 and not seen[neighbor]:
+                following = neighbor
+        if following:
+            seen[following] = 1
+            stack.append(position)
+            position = following
+        elif stack:
+            position = stack.pop()
+        else:
+            return None
+    return abs(target_row - start // width) + abs(target_column - start % width) if position == end else None
+
+
 def bits_two(grid, width, start, end):
     remaining = int(grid.translate(BINARY).decode()[::-1], 2)
     first = 1 << start
@@ -178,6 +210,13 @@ def solve_maze(grid, width, start, end):
     distance = direct_path(grid, width, start, end)
     if distance is not None:
         return distance
+    if len(grid) > 8192:
+        start_degree = ((grid[start - 1] != 35) + (grid[start + 1] != 35) + (grid[start - width] != 35) + (grid[start + width] != 35))
+        end_degree = ((grid[end - 1] != 35) + (grid[end + 1] != 35) + (grid[end - width] != 35) + (grid[end + width] != 35))
+        if start_degree > 1 and end_degree > 1:
+            distance = monotonic_path(grid, width, start, end)
+            if distance is not None:
+                return distance
     if len(grid) <= 2048:
         start_degree = ((grid[start - 1] != 35) + (grid[start + 1] != 35) + (grid[start - width] != 35) + (grid[start + width] != 35))
         end_degree = ((grid[end - 1] != 35) + (grid[end + 1] != 35) + (grid[end - width] != 35) + (grid[end + width] != 35))
