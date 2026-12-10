@@ -44,69 +44,20 @@ def direct_path(grid, width, start, end):
     return None
 
 
-def half_inputs(grid, width, start, end):
-    if not width & 1:
-        following_width = width + 1
-        padded = bytearray()
-        for row in range(0, len(grid), width):
-            padded.extend(grid[row:row + width])
-            padded.append(35)
-        start = (start // width) * following_width + start % width
-        end = (end // width) * following_width + end % width
-        grid = padded
-        width = following_width
-    black = int(grid[0::2].translate(BINARY).decode()[::-1], 2)
-    white = int(grid[1::2].translate(BINARY).decode()[::-1], 2)
-    return [black, white], width >> 1, start, end
-
-
 def bits_two(grid, width, start, end):
-    remaining, vertical, start, end = half_inputs(grid, width, start, end)
-    first = 1 << (start >> 1)
-    second = 1 << (end >> 1)
-    first_parity = start & 1
-    second_parity = end & 1
-    remaining[first_parity] ^= first
-    remaining[second_parity] ^= second
+    remaining = int(grid.translate(BINARY).decode()[::-1], 2)
+    first = 1 << start
+    second = 1 << end
+    remaining ^= first | second
     distance = 0
     while first and second:
         distance += 1
-        if first_parity:
-            expanded = first | (first << 1) | (first << (vertical + 1)) | (first >> vertical)
-        else:
-            expanded = first | (first >> 1) | (first << vertical) | (first >> (vertical + 1))
-        if first_parity != second_parity and expanded & second:
+        expanded = (first << 1) | (first >> 1) | (first << width) | (first >> width)
+        if expanded & second:
             return distance
-        first_parity ^= 1
-        following = expanded & remaining[first_parity]
-        remaining[first_parity] ^= following
+        following = expanded & remaining
+        remaining ^= following
         first, second = second, following
-        first_parity, second_parity = second_parity, first_parity
-    return -1
-
-
-def half_continue(grid, width, frontier, end, distance):
-    remaining, vertical, _, end = half_inputs(grid, width, frontier[0], end)
-    new_width = width + 1 if not width & 1 else width
-    position = (frontier[0] // width) * new_width + frontier[0] % width
-    parity = position & 1
-    target_parity = end & 1
-    target = 1 << (end >> 1)
-    following = 0
-    for position in frontier:
-        position = (position // width) * new_width + position % width
-        following |= 1 << (position >> 1)
-    while following:
-        distance += 1
-        if parity:
-            expanded = following | (following << 1) | (following << (vertical + 1)) | (following >> vertical)
-        else:
-            expanded = following | (following >> 1) | (following << vertical) | (following >> (vertical + 1))
-        parity ^= 1
-        following = expanded & remaining[parity]
-        if parity == target_parity and following & target:
-            return distance
-        remaining[parity] ^= following
     return -1
 
 
@@ -118,6 +69,7 @@ def walk(grid, width, start, end):
     grid[start] = 35
     grid[end] = 46
     frontier = [start]
+    target = 1 << end
     distance = 0
     while frontier:
         if len(frontier) == 1:
@@ -179,7 +131,17 @@ def walk(grid, width, start, end):
                     break
             continue
         if len(frontier) >= 8:
-            return half_continue(grid, width, frontier, end, distance)
+            remaining = int(grid.translate(BINARY).decode()[::-1], 2)
+            following = 0
+            for position in frontier:
+                following |= 1 << position
+            while following:
+                distance += 1
+                following = ((following << 1) | (following >> 1) | (following << width) | (following >> width)) & remaining
+                if following & target:
+                    return distance
+                remaining ^= following
+            return -1
         distance += 1
         following = []
         append = following.append
